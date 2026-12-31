@@ -1,0 +1,1196 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>電梯服務員記憶力遊戲產生器</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Tone.js for sound effects (No external audio URLs) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- Google Fonts: Noto Sans TC & Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans TC', 'Inter', sans-serif;
+            background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+            color: #f8fafc;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* Elevator Door Animations */
+        .elevator-door-left, .elevator-door-right {
+            transition: transform 0.8s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .doors-closed .elevator-door-left {
+            transform: translateX(0%);
+        }
+        .doors-closed .elevator-door-right {
+            transform: translateX(0%);
+        }
+        .doors-open .elevator-door-left {
+            transform: translateX(-92%);
+        }
+        .doors-open .elevator-door-right {
+            transform: translateX(92%);
+        }
+
+        /* Speech Bubble Animation */
+        @keyframes popIn {
+            0% { opacity: 0; transform: scale(0.7) translateY(10px); }
+            70% { opacity: 1; transform: scale(1.05) translateY(-2px); }
+            100% { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        .animate-pop {
+            animation: popIn 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+
+        /* Glow effect for active floor indicator */
+        .floor-led {
+            text-shadow: 0 0 12px rgba(251, 191, 36, 0.8), 0 0 24px rgba(251, 191, 36, 0.4);
+        }
+
+        /* Custom Button Styling */
+        .game-btn {
+            transition: all 0.15s ease;
+            box-shadow: 0 4px 0 rgba(0, 0, 0, 0.3);
+        }
+        .game-btn:active:not(:disabled) {
+            transform: translateY(3px);
+            box-shadow: 0 1px 0 rgba(0, 0, 0, 0.3);
+        }
+        .game-btn.selected {
+            ring: 4px;
+            transform: translateY(2px);
+            box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-between p-3 sm:p-6">
+
+    <!-- Header -->
+    <header class="w-full max-w-4xl flex flex-wrap items-center justify-between gap-2 bg-slate-800/80 backdrop-blur-md border border-slate-700 rounded-2xl p-3 sm:p-4 shadow-xl mb-4">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 sm:w-12 sm:h-12 bg-amber-500 rounded-xl flex items-center justify-center text-slate-900 font-black text-xl sm:text-2xl shadow-inner">
+                🛗
+            </div>
+            <div>
+                <h1 class="text-lg sm:text-2xl font-black tracking-wide text-amber-400">電梯服務員・記憶力遊戲產生器</h1>
+                <p class="text-xs sm:text-sm text-slate-300">門一開，誰該出電梯？（支援單人互動與團體帶領）</p>
+            </div>
+        </div>
+        <div class="flex items-center gap-2">
+            <button id="globalPauseBtn" onclick="toggleGlobalPause()" class="hidden px-3 py-2 rounded-xl bg-amber-500/90 hover:bg-amber-400 text-slate-950 text-sm font-black flex items-center gap-1.5 shadow">
+                <span id="globalPauseIcon">⏸️</span>
+                <span id="globalPauseLabel">暫停遊戲</span>
+            </button>
+            <button id="restartGameBtn" onclick="restartCurrentGame()" class="hidden px-3 py-2 rounded-xl bg-sky-600/90 hover:bg-sky-500 text-white text-sm font-bold flex items-center gap-1.5 border border-sky-400/50">
+                <span>🔄</span>
+                <span class="hidden sm:inline">重新整理</span>
+            </button>
+            <button id="soundToggleBtn" onclick="toggleSound()" class="px-3 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-sm font-bold flex items-center gap-1.5 border border-slate-600">
+                <span id="soundIcon">🔊</span>
+                <span class="hidden sm:inline" id="soundLabel">音效開啟</span>
+            </button>
+            <button id="backToSetupBtn" onclick="showSetupScreen()" class="hidden px-3 py-2 rounded-xl bg-rose-600/90 hover:bg-rose-500 text-sm font-bold border border-rose-400/50">
+                ⚙️ 重新設定題庫
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="w-full max-w-4xl flex-grow flex flex-col justify-center">
+
+        <!-- ==================== 1. GENERATOR SETUP SCREEN ==================== -->
+        <section id="setupScreen" class="bg-slate-800/90 border border-slate-700 rounded-3xl p-5 sm:p-8 shadow-2xl">
+            <div class="mb-6 border-b border-slate-700 pb-4">
+                <h2 class="text-xl sm:text-2xl font-bold text-white flex items-center gap-2">
+                    <span>🛠️</span> 自訂關卡與出題參數
+                </h2>
+                <p class="text-slate-400 text-sm mt-1">設定難度規則，系統將自動隨機生成不重複的電梯情境題目！</p>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+                <!-- Level Mode Selection -->
+                <div class="space-y-3">
+                    <label class="block text-sm font-bold text-amber-400 uppercase tracking-wider">1. 選擇關卡規則模式</label>
+                    
+                    <label class="flex items-start gap-3 p-3.5 rounded-2xl border-2 border-amber-500 bg-slate-700/60 cursor-pointer transition-all" id="modeCard1">
+                        <input type="radio" name="gameMode" value="1" checked onchange="updateModeUI()" class="mt-1 w-4 h-4 accent-amber-500">
+                        <div>
+                            <div class="font-bold text-white">第一關・入門（往上走）</div>
+                            <div class="text-xs text-slate-300 mt-0.5">電梯只往上走（1F → 8F），最多 3 位乘客，適合暖身與長者入門。</div>
+                        </div>
+                    </label>
+
+                    <label class="flex items-start gap-3 p-3.5 rounded-2xl border-2 border-slate-600 bg-slate-700/30 hover:bg-slate-700/50 cursor-pointer transition-all" id="modeCard2">
+                        <input type="radio" name="gameMode" value="2" onchange="updateModeUI()" class="mt-1 w-4 h-4 accent-amber-500">
+                        <div>
+                            <div class="font-bold text-white">第二關・進階（上上下下）</div>
+                            <div class="text-xs text-slate-300 mt-0.5">電梯會上也會下，最多 4 位乘客，常有 2 位乘客同時出電梯。</div>
+                        </div>
+                    </label>
+
+                    <label class="flex items-start gap-3 p-3.5 rounded-2xl border-2 border-slate-600 bg-slate-700/30 hover:bg-slate-700/50 cursor-pointer transition-all" id="modeCard3">
+                        <input type="radio" name="gameMode" value="3" onchange="updateModeUI()" class="mt-1 w-4 h-4 accent-amber-500">
+                        <div>
+                            <div class="font-bold text-white">第三關・挑戰（臨時改樓層）</div>
+                            <div class="text-xs text-slate-300 mt-0.5">最多 4 位乘客，電梯行進中乘客會「臨時更改樓層」，考驗記憶更新！</div>
+                        </div>
+                    </label>
+                </div>
+
+                <!-- Detailed Parameters -->
+                <div class="space-y-5 bg-slate-900/50 p-5 rounded-2xl border border-slate-700/80">
+                    <label class="block text-sm font-bold text-amber-400 uppercase tracking-wider">2. 細部參數調整</label>
+
+                    <!-- Total Stops -->
+                    <div>
+                        <div class="flex justify-between text-sm font-bold mb-1.5">
+                            <span>停靠樓層題數（每回合停幾次）</span>
+                            <span id="stopsVal" class="text-amber-400">6 題</span>
+                        </div>
+                        <input type="range" id="totalStopsInput" min="4" max="10" value="6" oninput="document.getElementById('stopsVal').textContent = this.value + ' 題'" class="w-full accent-amber-500 cursor-pointer">
+                        <div class="flex justify-between text-xs text-slate-400 mt-1">
+                            <span>4 題 (快速)</span>
+                            <span>6 題 (標準)</span>
+                            <span>10 題 (耐力)</span>
+                        </div>
+                    </div>
+
+                    <!-- Countdown Timer -->
+                    <div>
+                        <div class="flex justify-between text-sm font-bold mb-1.5">
+                            <span>開門作答倒數秒數</span>
+                            <span id="timerVal" class="text-amber-400">6 秒</span>
+                        </div>
+                        <input type="range" id="countdownInput" min="3" max="15" value="6" oninput="document.getElementById('timerVal').textContent = this.value + ' 秒'" class="w-full accent-amber-500 cursor-pointer">
+                        <div class="flex justify-between text-xs text-slate-400 mt-1">
+                            <span>3 秒 (刺激)</span>
+                            <span>6 秒 (標準)</span>
+                            <span>15 秒 (長者友善)</span>
+                        </div>
+                    </div>
+
+                    <!-- Play Mode: Interactive vs Group Presenter -->
+                    <div>
+                        <span class="block text-sm font-bold mb-2">互動操作模式</span>
+                        <div class="grid grid-cols-2 gap-2">
+                            <label class="flex items-center justify-center gap-2 p-2.5 rounded-xl border border-amber-500 bg-amber-500/20 text-sm font-bold cursor-pointer" id="playTypeInteractive">
+                                <input type="radio" name="playType" value="interactive" checked onchange="updatePlayTypeUI()" class="hidden">
+                                <span>👆 點擊按鈕作答</span>
+                            </label>
+                            <label class="flex items-center justify-center gap-2 p-2.5 rounded-xl border border-slate-600 bg-slate-800 text-sm font-bold cursor-pointer" id="playTypeGroup">
+                                <input type="radio" name="playType" value="group" onchange="updatePlayTypeUI()" class="hidden">
+                                <span>🖐️ 團體比手勢帶領</span>
+                            </label>
+                        </div>
+                        <p id="playTypeHint" class="text-xs text-slate-400 mt-2">
+                            適合個人或平板操作：開門後點選要出電梯的乘客號碼（或沒有人）並送出答案。
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Start Button -->
+            <button onclick="generateAndStartGame()" class="w-full py-4 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-xl shadow-lg transform transition hover:scale-[1.01] active:scale-[0.99] flex items-center justify-center gap-2">
+                <span>🚀</span> 立即產生題庫並開始遊戲！
+            </button>
+        </section>
+
+        <!-- ==================== 2. ACTIVE GAMEPLAY SCREEN ==================== -->
+        <section id="gameScreen" class="hidden flex-col gap-4">
+            
+            <!-- Top Status Bar -->
+            <div class="grid grid-cols-3 gap-2 sm:gap-4 bg-slate-800/90 border border-slate-700 rounded-2xl p-3 sm:p-4 items-center">
+                <div class="text-left">
+                    <span id="badgeLevel" class="inline-block px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs sm:text-sm font-bold">第一關・入門</span>
+                    <div class="text-sm sm:text-base font-bold text-slate-200 mt-1">
+                        進度：第 <span id="currentStopNum" class="text-amber-400 text-lg font-black">1</span> / <span id="totalStopNum">6</span> 站
+                    </div>
+                </div>
+
+                <!-- Elevator Floor LED Display -->
+                <div class="flex flex-col items-center justify-center bg-slate-950 border-2 border-slate-600 rounded-2xl py-2 px-4 shadow-inner">
+                    <div class="flex items-center gap-2">
+                        <span id="directionArrow" class="text-xl sm:text-2xl font-black text-emerald-400">▲</span>
+                        <span id="floorDisplay" class="text-3xl sm:text-5xl font-black text-amber-400 floor-led">1F</span>
+                    </div>
+                    <span id="elevatorStatusText" class="text-[11px] sm:text-xs font-bold text-slate-400 mt-0.5">乘客進電梯中</span>
+                </div>
+
+                <div class="text-right flex flex-col items-end justify-center">
+                    <div class="text-xs sm:text-sm text-slate-400 font-bold">得分</div>
+                    <div class="text-2xl sm:text-3xl font-black text-emerald-400"><span id="scoreDisplay">0</span> <span class="text-sm text-slate-400">分</span></div>
+                </div>
+            </div>
+
+            <!-- Main Elevator Cabin Visual Stage -->
+            <div class="relative w-full bg-slate-900 border-4 border-slate-700 rounded-3xl overflow-hidden shadow-2xl min-h-[340px] sm:min-h-[380px] flex flex-col justify-between">
+                
+                <!-- Ceiling & Cabin Lighting -->
+                <div class="w-full h-6 bg-gradient-to-b from-slate-700 to-slate-800 border-b border-slate-600 flex justify-around items-center px-8">
+                    <div class="w-16 h-2 rounded-full bg-amber-200/80 shadow-[0_0_15px_#fde68a]"></div>
+                    <div class="w-16 h-2 rounded-full bg-amber-200/80 shadow-[0_0_15px_#fde68a]"></div>
+                </div>
+
+                <!-- Event / Instruction Banner inside Cabin -->
+                <div id="cabinBanner" class="z-20 mx-auto mt-3 px-4 py-2 rounded-2xl bg-slate-800/95 border border-slate-600 text-center max-w-[92%] shadow-lg">
+                    <p id="bannerMainText" class="text-base sm:text-xl font-black text-white">準備迎接乘客...</p>
+                    <p id="bannerSubText" class="text-xs sm:text-sm text-amber-300 mt-0.5">請大聲唸出乘客要去幾樓！</p>
+                </div>
+
+                <!-- 4 Passenger Slots inside the Elevator -->
+                <div class="z-10 grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-4 px-3 sm:px-6 my-auto py-4">
+                    <!-- Slot 1 -->
+                    <div id="slot-1" class="passenger-slot bg-slate-800/70 border-2 border-slate-700/80 rounded-2xl p-2.5 sm:p-3 flex flex-col items-center justify-between min-h-[150px] sm:min-h-[175px] relative transition-all">
+                        <span class="self-start px-2.5 py-0.5 rounded-lg bg-blue-600 text-white font-black text-xs sm:text-sm shadow">1 號</span>
+                        <div id="slot-1-content" class="flex flex-col items-center justify-center my-auto text-slate-600">
+                            <span class="text-3xl opacity-30">👤</span>
+                            <span class="text-xs mt-1">空位</span>
+                        </div>
+                    </div>
+                    <!-- Slot 2 -->
+                    <div id="slot-2" class="passenger-slot bg-slate-800/70 border-2 border-slate-700/80 rounded-2xl p-2.5 sm:p-3 flex flex-col items-center justify-between min-h-[150px] sm:min-h-[175px] relative transition-all">
+                        <span class="self-start px-2.5 py-0.5 rounded-lg bg-emerald-600 text-white font-black text-xs sm:text-sm shadow">2 號</span>
+                        <div id="slot-2-content" class="flex flex-col items-center justify-center my-auto text-slate-600">
+                            <span class="text-3xl opacity-30">👤</span>
+                            <span class="text-xs mt-1">空位</span>
+                        </div>
+                    </div>
+                    <!-- Slot 3 -->
+                    <div id="slot-3" class="passenger-slot bg-slate-800/70 border-2 border-slate-700/80 rounded-2xl p-2.5 sm:p-3 flex flex-col items-center justify-between min-h-[150px] sm:min-h-[175px] relative transition-all">
+                        <span class="self-start px-2.5 py-0.5 rounded-lg bg-purple-600 text-white font-black text-xs sm:text-sm shadow">3 號</span>
+                        <div id="slot-3-content" class="flex flex-col items-center justify-center my-auto text-slate-600">
+                            <span class="text-3xl opacity-30">👤</span>
+                            <span class="text-xs mt-1">空位</span>
+                        </div>
+                    </div>
+                    <!-- Slot 4 -->
+                    <div id="slot-4" class="passenger-slot bg-slate-800/70 border-2 border-slate-700/80 rounded-2xl p-2.5 sm:p-3 flex flex-col items-center justify-between min-h-[150px] sm:min-h-[175px] relative transition-all">
+                        <span class="self-start px-2.5 py-0.5 rounded-lg bg-rose-600 text-white font-black text-xs sm:text-sm shadow">4 號</span>
+                        <div id="slot-4-content" class="flex flex-col items-center justify-center my-auto text-slate-600">
+                            <span class="text-3xl opacity-30">👤</span>
+                            <span class="text-xs mt-1">空位</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Elevator Floor Base -->
+                <div class="w-full h-4 bg-slate-800 border-t border-slate-600"></div>
+
+                <!-- Metallic Sliding Doors Overlay (Visual effect when traveling) -->
+                <div id="elevatorDoorsContainer" class="doors-open pointer-events-none absolute inset-0 z-30 flex overflow-hidden">
+                    <div class="elevator-door-left w-1/2 h-full bg-gradient-to-r from-slate-600 via-slate-500 to-slate-600 border-r-4 border-slate-800 flex items-center justify-end pr-4 shadow-2xl">
+                        <div class="w-2 h-24 rounded-full bg-slate-700/60"></div>
+                    </div>
+                    <div class="elevator-door-right w-1/2 h-full bg-gradient-to-l from-slate-600 via-slate-500 to-slate-600 border-l-4 border-slate-800 flex items-center justify-start pl-4 shadow-2xl">
+                        <div class="w-2 h-24 rounded-full bg-slate-700/60"></div>
+                    </div>
+                </div>
+
+                <!-- Countdown Overlay Badge -->
+                <div id="countdownBadge" class="hidden absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 z-40 pointer-events-none">
+                    <div class="w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-amber-500/95 border-4 border-white shadow-[0_0_30px_rgba(245,158,11,0.9)] flex flex-col items-center justify-center text-slate-950">
+                        <span class="text-xs font-black">倒數</span>
+                        <span id="countdownNumber" class="text-4xl sm:text-5xl font-black leading-none">6</span>
+                    </div>
+                </div>
+
+                <!-- Global Pause Overlay inside Cabin -->
+                <div id="pauseOverlay" class="hidden absolute inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center">
+                    <div class="text-5xl mb-3">⏸️</div>
+                    <h3 class="text-2xl sm:text-3xl font-black text-amber-400 mb-2">遊戲暫停中</h3>
+                    <p class="text-sm sm:text-base text-slate-300 mb-6 max-w-md">
+                        帶領小提示：可趁現在帶大家討論或複習剛剛上電梯的乘客喔！
+                    </p>
+                    <button onclick="toggleGlobalPause()" class="px-8 py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-lg shadow-lg flex items-center gap-2">
+                        <span>▶️</span> 繼續遊戲
+                    </button>
+                </div>
+            </div>
+
+            <!-- Stage Control Bar (Boarding / Departure Controls) -->
+            <div id="stageControlBar" class="bg-slate-800/90 border border-slate-700 rounded-2xl p-3 sm:p-4 flex flex-col sm:flex-row gap-3 items-center justify-between">
+                <button id="reviewHintBtn" onclick="toggleMemoryPeek()" class="w-full sm:w-auto py-3 px-5 rounded-xl bg-slate-700 hover:bg-slate-600 text-amber-300 font-bold text-sm sm:text-base border border-slate-600">
+                    👁️ 帶領複習（偷看樓層）
+                </button>
+                <button onclick="departElevator()" class="w-full sm:flex-1 py-3.5 px-6 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-lg shadow-lg flex items-center justify-center gap-2">
+                    <span>🚪</span> 記住了！關門出發
+                </button>
+            </div>
+
+            <!-- Answer Pad Container (When Elevator Arrives) -->
+            <div id="answerPadContainer" class="hidden flex-col gap-3 bg-slate-800/90 border border-slate-700 rounded-2xl p-4">
+                <div class="flex items-center justify-between">
+                    <span class="text-sm sm:text-base font-black text-amber-400">👇 請選擇這一樓要出電梯的乘客（可複選）：</span>
+                    <button id="pauseTimerBtn" onclick="togglePauseTimer()" class="px-3 py-1.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-xs sm:text-sm font-bold text-slate-200 border border-slate-600">
+                        ⏸️ 暫停倒數
+                    </button>
+                </div>
+
+                <!-- Interactive Choice Buttons -->
+                <div id="interactiveButtonsGrid" class="grid grid-cols-5 gap-2 sm:gap-3">
+                    <button id="choiceBtn-1" onclick="toggleChoice(1)" class="game-btn py-3 sm:py-4 rounded-2xl bg-blue-600/30 hover:bg-blue-600/50 border-2 border-blue-500 font-black text-base sm:text-lg text-white">
+                        ☝️ 1 號
+                    </button>
+                    <button id="choiceBtn-2" onclick="toggleChoice(2)" class="game-btn py-3 sm:py-4 rounded-2xl bg-emerald-600/30 hover:bg-emerald-600/50 border-2 border-emerald-500 font-black text-base sm:text-lg text-white">
+                        ✌️ 2 號
+                    </button>
+                    <button id="choiceBtn-3" onclick="toggleChoice(3)" class="game-btn py-3 sm:py-4 rounded-2xl bg-purple-600/30 hover:bg-purple-600/50 border-2 border-purple-500 font-black text-base sm:text-lg text-white">
+                        🤟 3 號
+                    </button>
+                    <button id="choiceBtn-4" onclick="toggleChoice(4)" class="game-btn py-3 sm:py-4 rounded-2xl bg-rose-600/30 hover:bg-rose-600/50 border-2 border-rose-500 font-black text-base sm:text-lg text-white">
+                        🖖 4 號
+                    </button>
+                    <button id="choiceBtn-0" onclick="toggleChoice(0)" class="game-btn py-3 sm:py-4 rounded-2xl bg-slate-700 hover:bg-slate-600 border-2 border-slate-500 font-black text-base sm:text-lg text-slate-200">
+                        🙅 沒人
+                    </button>
+                </div>
+
+                <!-- Group Gesture Guide -->
+                <div id="groupGestureGuide" class="hidden bg-slate-900/70 border border-slate-700 rounded-2xl p-4 text-center">
+                    <p class="text-base sm:text-lg font-black text-white">🖐️ 請大家用手指比出要出電梯的乘客號碼！</p>
+                    <p class="text-xs sm:text-sm text-amber-300 mt-1">一位出電梯比單手、兩位比雙手；沒有人要出去請雙手比叉 🙅</p>
+                </div>
+
+                <button id="revealAnswerBtn" onclick="evaluateAndReveal(false)" class="w-full py-3.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-lg shadow-lg">
+                    ✅ 確認送出答案
+                </button>
+            </div>
+
+            <!-- Result Feedback Bar -->
+            <div id="resultFeedbackBar" class="hidden flex-col sm:flex-row items-center justify-between gap-3 bg-slate-800 border-2 border-slate-600 rounded-2xl p-4 shadow-xl">
+                <div class="flex items-center gap-3 text-center sm:text-left">
+                    <span id="feedbackIcon" class="text-3xl sm:text-4xl">🎉</span>
+                    <div>
+                        <h4 id="feedbackTitle" class="text-lg sm:text-xl font-black text-emerald-400">太棒了！完全正確！</h4>
+                        <p id="feedbackDetail" class="text-xs sm:text-sm text-slate-200 mt-0.5">正解說明</p>
+                    </div>
+                </div>
+                <button id="nextStopBtn" onclick="proceedNextStep()" class="w-full sm:w-auto py-3 px-6 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-base sm:text-lg shadow shrink-0">
+                    下一站 ➡️
+                </button>
+            </div>
+        </section>
+
+        <!-- ==================== 3. SUMMARY SCREEN ==================== -->
+        <section id="summaryScreen" class="hidden bg-slate-800/90 border border-slate-700 rounded-3xl p-6 sm:p-10 shadow-2xl text-center">
+            <div class="text-6xl mb-3">🏆</div>
+            <h2 class="text-2xl sm:text-3xl font-black text-amber-400 mb-1">挑戰完成！</h2>
+            <p id="finalMode" class="text-sm sm:text-base font-bold text-slate-300 mb-6">第一關・入門（往上走）</p>
+
+            <div class="grid grid-cols-2 gap-4 max-w-md mx-auto mb-6">
+                <div class="bg-slate-900/80 border border-slate-700 rounded-2xl p-4">
+                    <div class="text-xs text-slate-400 font-bold">總得分</div>
+                    <div id="finalScore" class="text-3xl sm:text-4xl font-black text-emerald-400 mt-1">600</div>
+                </div>
+                <div class="bg-slate-900/80 border border-slate-700 rounded-2xl p-4">
+                    <div class="text-xs text-slate-400 font-bold">答對站數</div>
+                    <div id="finalCorrect" class="text-3xl sm:text-4xl font-black text-amber-400 mt-1">6 / 6</div>
+                </div>
+            </div>
+
+            <!-- Group Facilitator Discussion Prompt -->
+            <div class="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 max-w-xl mx-auto mb-8 text-left">
+                <div class="font-bold text-amber-300 text-sm flex items-center gap-1.5 mb-1">
+                    <span>💬</span> 團體帶領延伸話題建議：
+                </div>
+                <p class="text-xs sm:text-sm text-slate-300">
+                    「大家以前去百貨公司最喜歡逛幾樓呢？有沒有搭過有電梯小姐幫忙按樓層的電梯？」
+                </p>
+            </div>
+
+            <div class="flex flex-col sm:flex-row gap-3 justify-center max-w-lg mx-auto">
+                <button onclick="generateAndStartGame()" class="flex-1 py-3.5 px-6 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-lg shadow-lg">
+                    🔄 同難度再玩一局（新題庫）
+                </button>
+                <button onclick="showSetupScreen()" class="flex-1 py-3.5 px-6 rounded-2xl bg-slate-700 hover:bg-slate-600 text-white font-bold text-lg border border-slate-600">
+                    ⚙️ 切換關卡設定
+                </button>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Custom Modal Message Box (Replaces alert) -->
+    <div id="toastModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+        <div class="bg-slate-800 border-2 border-amber-500 rounded-3xl p-6 max-w-sm w-full text-center shadow-2xl animate-pop">
+            <div class="text-4xl mb-2">💡</div>
+            <h3 id="toastTitle" class="text-xl font-black text-white mb-2">提示</h3>
+            <p id="toastMessage" class="text-sm text-slate-300 mb-5">請至少選擇一個選項！</p>
+            <button onclick="closeToast()" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black">
+                我知道了
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // ==================== CHARACTER ROSTER ====================
+        const CHARACTER_POOL = [
+            { name: "老奶奶", emoji: "👵", color: "text-amber-300" },
+            { name: "老爺爺", emoji: "👴", color: "text-sky-300" },
+            { name: "小妹妹", emoji: "👧", color: "text-pink-300" },
+            { name: "小弟弟", emoji: "👦", color: "text-emerald-300" },
+            { name: "上班族", emoji: "👩‍💼", color: "text-purple-300" },
+            { name: "廚師叔叔", emoji: "👨‍🍳", color: "text-orange-300" },
+            { name: "學生", emoji: "🎒", color: "text-teal-300" },
+            { name: "阿姨", emoji: "👩", color: "text-rose-300" }
+        ];
+
+        // ==================== SOUND ENGINE (Tone.js) ====================
+        let soundEnabled = true;
+        let synth = null;
+
+        async function initAudio() {
+            if (!synth && typeof Tone !== 'undefined') {
+                await Tone.start();
+                synth = new Tone.PolySynth(Tone.Synth).toDestination();
+                synth.volume.value = -8;
+            }
+        }
+
+        function playSound(type) {
+            if (!soundEnabled) return;
+            try {
+                if (!synth) {
+                    Tone.start();
+                    synth = new Tone.PolySynth(Tone.Synth).toDestination();
+                    synth.volume.value = -8;
+                }
+                const now = Tone.now();
+                if (type === 'ding') {
+                    // Classic Elevator Ding-Dong (E5 -> C5)
+                    synth.triggerAttackRelease("E5", "8n", now);
+                    synth.triggerAttackRelease("C5", "4n", now + 0.22);
+                } else if (type === 'board') {
+                    // Cheerful pop when passenger enters
+                    synth.triggerAttackRelease("G4", "16n", now);
+                    synth.triggerAttackRelease("B4", "16n", now + 0.08);
+                } else if (type === 'change') {
+                    // Alert sound for floor change
+                    synth.triggerAttackRelease("A4", "16n", now);
+                    synth.triggerAttackRelease("D5", "8n", now + 0.1);
+                } else if (type === 'tick') {
+                    synth.triggerAttackRelease("C6", "32n", now);
+                } else if (type === 'correct') {
+                    synth.triggerAttackRelease(["C5", "E5", "G5"], "8n", now);
+                    synth.triggerAttackRelease(["C6"], "4n", now + 0.18);
+                } else if (type === 'wrong') {
+                    synth.triggerAttackRelease(["E3", "Bb3"], "4n", now);
+                }
+            } catch (e) {
+                console.warn("Audio playback skipped:", e);
+            }
+        }
+
+        function toggleSound() {
+            soundEnabled = !soundEnabled;
+            document.getElementById('soundIcon').textContent = soundEnabled ? '🔊' : '🔇';
+            document.getElementById('soundLabel').textContent = soundEnabled ? '音效開啟' : '音效靜音';
+        }
+
+        // ==================== UI SETUP HELPERS ====================
+        function showToast(title, message) {
+            document.getElementById('toastTitle').textContent = title;
+            document.getElementById('toastMessage').textContent = message;
+            document.getElementById('toastModal').classList.remove('hidden');
+        }
+
+        function closeToast() {
+            document.getElementById('toastModal').classList.add('hidden');
+        }
+
+        function updateModeUI() {
+            const selected = document.querySelector('input[name="gameMode"]:checked').value;
+            [1, 2, 3].forEach(num => {
+                const card = document.getElementById(`modeCard${num}`);
+                if (String(num) === selected) {
+                    card.classList.remove('border-slate-600', 'bg-slate-700/30');
+                    card.classList.add('border-amber-500', 'bg-slate-700/60');
+                } else {
+                    card.classList.add('border-slate-600', 'bg-slate-700/30');
+                    card.classList.remove('border-amber-500', 'bg-slate-700/60');
+                }
+            });
+        }
+
+        function updatePlayTypeUI() {
+            const type = document.querySelector('input[name="playType"]:checked').value;
+            const interEl = document.getElementById('playTypeInteractive');
+            const groupEl = document.getElementById('playTypeGroup');
+            const hintEl = document.getElementById('playTypeHint');
+
+            if (type === 'interactive') {
+                interEl.className = "flex items-center justify-center gap-2 p-2.5 rounded-xl border border-amber-500 bg-amber-500/20 text-sm font-bold cursor-pointer";
+                groupEl.className = "flex items-center justify-center gap-2 p-2.5 rounded-xl border border-slate-600 bg-slate-800 text-sm font-bold cursor-pointer";
+                hintEl.textContent = "適合個人或平板操作：開門後點選要出電梯的乘客號碼（或沒有人）並送出答案。";
+            } else {
+                groupEl.className = "flex items-center justify-center gap-2 p-2.5 rounded-xl border border-amber-500 bg-amber-500/20 text-sm font-bold cursor-pointer";
+                interEl.className = "flex items-center justify-center gap-2 p-2.5 rounded-xl border border-slate-600 bg-slate-800 text-sm font-bold cursor-pointer";
+                hintEl.textContent = "適合社區據點與教室投影：帶領者引導大家比手指號碼，時間到後點擊「揭曉答案」。";
+            }
+        }
+
+        function showSetupScreen() {
+            clearInterval(countdownInterval);
+            clearInterval(travelInterval);
+            isPaused = false;
+            document.getElementById('pauseOverlay').classList.add('hidden');
+            document.getElementById('globalPauseBtn').classList.add('hidden');
+            document.getElementById('restartGameBtn').classList.add('hidden');
+            document.getElementById('setupScreen').classList.remove('hidden');
+            document.getElementById('gameScreen').classList.add('hidden');
+            document.getElementById('summaryScreen').classList.add('hidden');
+            document.getElementById('backToSetupBtn').classList.add('hidden');
+        }
+
+        function restartCurrentGame() {
+            clearInterval(countdownInterval);
+            clearInterval(travelInterval);
+            generateAndStartGame();
+        }
+
+        // ==================== PROCEDURAL GAME SCENARIO GENERATOR ====================
+        let gameConfig = {
+            mode: 1,
+            totalStops: 6,
+            countdownSec: 6,
+            playType: 'interactive'
+        };
+
+        let scenarioStops = [];
+        let currentStopIndex = 0;
+        let currentFloor = 1;
+        let passengers = { 1: null, 2: null, 3: null, 4: null };
+        let userChoices = new Set();
+        let score = 0;
+        let correctCount = 0;
+        let countdownInterval = null;
+        let travelInterval = null;
+        let timeLeft = 6;
+        let isPaused = false;
+        let memoryPeekActive = false;
+
+        /**
+         * Generates a coherent, playable sequence of elevator stops based on rules:
+         * Mode 1: Up only (1F -> 8F), max 3 passengers.
+         * Mode 2: Up & Down (1F <-> 8F), max 4 passengers, allows multi-exits.
+         * Mode 3: Up & Down (1F <-> 8F), max 4 passengers, includes mid-ride destination changes.
+         */
+        function generateScenario(mode, numStops) {
+            const stops = [];
+            let simFloor = 1;
+            let simSlots = { 1: null, 2: null, 3: null, 4: null };
+            const maxSlots = mode === 1 ? 3 : 4;
+            let usedChars = [];
+
+            function pickCharacter() {
+                const available = CHARACTER_POOL.filter(c => !usedChars.includes(c.name));
+                const pool = available.length > 0 ? available : CHARACTER_POOL;
+                const chosen = pool[Math.floor(Math.random() * pool.length)];
+                usedChars.push(chosen.name);
+                if (usedChars.length > 6) usedChars.shift();
+                return chosen;
+            }
+
+            function getOccupiedSlots() {
+                return Object.keys(simSlots).map(Number).filter(k => simSlots[k] !== null);
+            }
+
+            function getEmptySlots() {
+                return [1, 2, 3, 4].slice(0, maxSlots).filter(k => simSlots[k] === null);
+            }
+
+            for (let step = 0; step < numStops; step++) {
+                const boardingEvents = [];
+                const changeEvents = [];
+
+                // 1. Determine Boarding Passengers before departing
+                let empty = getEmptySlots();
+                let occupied = getOccupiedSlots();
+
+                // Ensure at least 2 passengers initially, and keep elevator lively
+                let targetBoardCount = 0;
+                if (step === 0) {
+                    targetBoardCount = mode === 1 ? 2 : 3;
+                } else if (occupied.length <= 1 && empty.length > 0) {
+                    targetBoardCount = Math.min(empty.length, 2);
+                } else if (empty.length > 0 && Math.random() < 0.65) {
+                    targetBoardCount = 1;
+                }
+
+                // In Mode 1, check if we are running out of upward floors
+                if (mode === 1 && simFloor >= 7) {
+                    targetBoardCount = 0;
+                }
+
+                for (let b = 0; b < targetBoardCount; b++) {
+                    empty = getEmptySlots();
+                    if (empty.length === 0) break;
+                    const slotNum = empty[Math.floor(Math.random() * empty.length)];
+                    const char = pickCharacter();
+
+                    let destFloor;
+                    if (mode === 1) {
+                        // Must be higher than simFloor, max 9
+                        const minF = simFloor + 1;
+                        const maxF = Math.min(9, simFloor + 4);
+                        destFloor = Math.floor(Math.random() * (maxF - minF + 1)) + minF;
+                    } else {
+                        // Mode 2 & 3: Any floor 1..8 except current simFloor
+                        const candidates = [1, 2, 3, 4, 5, 6, 7, 8].filter(f => f !== simFloor);
+                        // Occasionally match an existing passenger's destination for multi-exit fun!
+                        const existingDests = getOccupiedSlots().map(s => simSlots[s].targetFloor);
+                        if (existingDests.length > 0 && Math.random() < 0.45) {
+                            destFloor = existingDests[Math.floor(Math.random() * existingDests.length)];
+                        } else {
+                            destFloor = candidates[Math.floor(Math.random() * candidates.length)];
+                        }
+                    }
+
+                    const passengerObj = {
+                        slot: slotNum,
+                        name: char.name,
+                        emoji: char.emoji,
+                        color: char.color,
+                        targetFloor: destFloor
+                    };
+                    simSlots[slotNum] = passengerObj;
+                    boardingEvents.push({ ...passengerObj });
+                }
+
+                // 2. In Mode 3, trigger a destination change for an existing passenger (who didn't just board this exact second)
+                if (mode === 3 && step > 0) {
+                    const newlyBoardedSlots = boardingEvents.map(e => e.slot);
+                    const veterans = getOccupiedSlots().filter(s => !newlyBoardedSlots.includes(s));
+                    if (veterans.length > 0 && Math.random() < 0.7) {
+                        const luckySlot = veterans[Math.floor(Math.random() * veterans.length)];
+                        const p = simSlots[luckySlot];
+                        const candidates = [1, 2, 3, 4, 5, 6, 7, 8].filter(f => f !== simFloor && f !== p.targetFloor);
+                        const newFloor = candidates[Math.floor(Math.random() * candidates.length)];
+                        const oldFloor = p.targetFloor;
+                        p.targetFloor = newFloor;
+                        changeEvents.push({
+                            slot: luckySlot,
+                            name: p.name,
+                            emoji: p.emoji,
+                            oldFloor: oldFloor,
+                            newFloor: newFloor
+                        });
+                    }
+                }
+
+                // 3. Determine Next Stop Floor
+                occupied = getOccupiedSlots();
+                let nextFloor;
+
+                // Decide if this stop is a "trick/empty" stop (nobody exits -> cross arms!)
+                const isTrickEmptyStop = (step > 0 && occupied.length > 0 && Math.random() < 0.25);
+
+                if (mode === 1) {
+                    const dests = occupied.map(s => simSlots[s].targetFloor).sort((a, b) => a - b);
+                    const nearestDest = dests.length > 0 ? dests[0] : simFloor + 1;
+                    if (isTrickEmptyStop && nearestDest - simFloor > 1) {
+                        nextFloor = simFloor + 1; // Stop 1 floor early where nobody exits
+                    } else {
+                        nextFloor = nearestDest;
+                    }
+                } else {
+                    if (occupied.length === 0) {
+                        nextFloor = simFloor === 1 ? 3 : 1;
+                    } else if (isTrickEmptyStop) {
+                        const occupiedDests = occupied.map(s => simSlots[s].targetFloor);
+                        const nonDestFloors = [1, 2, 3, 4, 5, 6, 7, 8].filter(f => f !== simFloor && !occupiedDests.includes(f));
+                        nextFloor = nonDestFloors[Math.floor(Math.random() * nonDestFloors.length)];
+                    } else {
+                        // Pick one of the passengers' target floors
+                        const randomSlot = occupied[Math.floor(Math.random() * occupied.length)];
+                        nextFloor = simSlots[randomSlot].targetFloor;
+                    }
+                }
+
+                const direction = nextFloor > simFloor ? 'UP' : 'DOWN';
+
+                // 4. Calculate who exits at nextFloor
+                const exitingSlots = getOccupiedSlots().filter(s => simSlots[s].targetFloor === nextFloor);
+                const exitingDetails = exitingSlots.map(s => ({ ...simSlots[s] }));
+
+                // Remove exiting passengers from simulation state
+                exitingSlots.forEach(s => {
+                    simSlots[s] = null;
+                });
+
+                stops.push({
+                    stopNumber: step + 1,
+                    startFloor: simFloor,
+                    arrivalFloor: nextFloor,
+                    direction: direction,
+                    boardingEvents: boardingEvents,
+                    changeEvents: changeEvents,
+                    exitingSlots: exitingSlots, // e.g., [2] or [1, 3] or []
+                    exitingDetails: exitingDetails
+                });
+
+                simFloor = nextFloor;
+            }
+
+            return stops;
+        }
+
+        // ==================== GAME FLOW & RENDERING ====================
+        function generateAndStartGame() {
+            initAudio();
+            gameConfig.mode = parseInt(document.querySelector('input[name="gameMode"]:checked').value, 10);
+            gameConfig.totalStops = parseInt(document.getElementById('totalStopsInput').value, 10);
+            gameConfig.countdownSec = parseInt(document.getElementById('countdownInput').value, 10);
+            gameConfig.playType = document.querySelector('input[name="playType"]:checked').value;
+
+            scenarioStops = generateScenario(gameConfig.mode, gameConfig.totalStops);
+            currentStopIndex = 0;
+            currentFloor = 1;
+            passengers = { 1: null, 2: null, 3: null, 4: null };
+            score = 0;
+            correctCount = 0;
+
+            // Update UI headers
+            const modeNames = {
+                1: "第一關・入門（往上走）",
+                2: "第二關・進階（上上下下）",
+                3: "第三關・挑戰（臨時改樓層）"
+            };
+            document.getElementById('badgeLevel').textContent = modeNames[gameConfig.mode];
+            document.getElementById('finalMode').textContent = modeNames[gameConfig.mode];
+            document.getElementById('totalStopNum').textContent = gameConfig.totalStops;
+            document.getElementById('scoreDisplay').textContent = "0";
+
+            // Toggle Slot 4 visibility in Mode 1 (max 3 passengers)
+            const slot4 = document.getElementById('slot-4');
+            const choiceBtn4 = document.getElementById('choiceBtn-4');
+            if (gameConfig.mode === 1) {
+                slot4.classList.add('opacity-30');
+                choiceBtn4.classList.add('hidden');
+                document.getElementById('interactiveButtonsGrid').className = "grid grid-cols-4 gap-2 sm:gap-3";
+            } else {
+                slot4.classList.remove('opacity-30');
+                choiceBtn4.classList.remove('hidden');
+                document.getElementById('interactiveButtonsGrid').className = "grid grid-cols-5 gap-2 sm:gap-3";
+            }
+
+            // Switch screens
+            isPaused = false;
+            updatePauseUI();
+            document.getElementById('setupScreen').classList.add('hidden');
+            document.getElementById('summaryScreen').classList.add('hidden');
+            document.getElementById('gameScreen').classList.remove('hidden');
+            document.getElementById('gameScreen').classList.add('flex');
+            document.getElementById('backToSetupBtn').classList.remove('hidden');
+            document.getElementById('globalPauseBtn').classList.remove('hidden');
+            document.getElementById('restartGameBtn').classList.remove('hidden');
+
+            startStopPhase();
+        }
+
+        function renderPassengerSlots(showFloors = false, newlyBoardedSlots = [], changedEventMap = {}) {
+            for (let i = 1; i <= 4; i++) {
+                const container = document.getElementById(`slot-${i}-content`);
+                const card = document.getElementById(`slot-${i}`);
+                const p = passengers[i];
+
+                // Reset highlight classes
+                card.classList.remove('border-amber-400', 'bg-amber-500/15', 'border-rose-400', 'bg-rose-500/20');
+
+                if (!p) {
+                    container.innerHTML = `
+                        <span class="text-3xl opacity-30">👤</span>
+                        <span class="text-xs mt-1 text-slate-500">${gameConfig.mode === 1 && i === 4 ? '本關不使用' : '空位'}</span>
+                    `;
+                } else {
+                    const isNew = newlyBoardedSlots.includes(i);
+                    const changeInfo = changedEventMap[i];
+
+                    if (isNew) {
+                        card.classList.add('border-amber-400', 'bg-amber-500/15');
+                    }
+                    if (changeInfo) {
+                        card.classList.add('border-rose-400', 'bg-rose-500/20');
+                    }
+
+                    let speechHTML = '';
+                    if (changeInfo) {
+                        speechHTML = `
+                            <div class="animate-pop mt-1.5 px-2.5 py-1 rounded-xl bg-rose-500 text-white font-black text-xs sm:text-sm shadow-md">
+                                改到 ${changeInfo.newFloor} 樓！
+                            </div>
+                        `;
+                    } else if (isNew || showFloors) {
+                        speechHTML = `
+                            <div class="animate-pop mt-1.5 px-2.5 py-1 rounded-xl bg-amber-400 text-slate-950 font-black text-xs sm:text-sm shadow-md">
+                                我要到 ${p.targetFloor} 樓
+                            </div>
+                        `;
+                    } else {
+                        speechHTML = `
+                            <div class="mt-1.5 px-2.5 py-1 rounded-xl bg-slate-700/90 text-slate-300 font-bold text-xs">
+                                記憶樓層中...
+                            </div>
+                        `;
+                    }
+
+                    container.innerHTML = `
+                        <div class="text-4xl sm:text-5xl mb-1 ${isNew || changeInfo ? 'animate-pop' : ''}">${p.emoji}</div>
+                        <div class="font-black text-sm sm:text-base ${p.color}">${p.name}</div>
+                        ${speechHTML}
+                    `;
+                }
+            }
+        }
+
+        function startStopPhase() {
+            const stop = scenarioStops[currentStopIndex];
+            memoryPeekActive = false;
+            document.getElementById('currentStopNum').textContent = stop.stopNumber;
+            document.getElementById('floorDisplay').textContent = `${stop.startFloor}F`;
+            document.getElementById('directionArrow').textContent = stop.direction === 'UP' ? '▲' : '▼';
+            document.getElementById('directionArrow').className = stop.direction === 'UP'
+                ? 'text-xl sm:text-2xl font-black text-emerald-400'
+                : 'text-xl sm:text-2xl font-black text-rose-400';
+
+            // Apply boarding & change events to current passengers state
+            const newSlots = [];
+            stop.boardingEvents.forEach(b => {
+                passengers[b.slot] = { ...b };
+                newSlots.push(b.slot);
+            });
+
+            const changeMap = {};
+            stop.changeEvents.forEach(c => {
+                if (passengers[c.slot]) {
+                    passengers[c.slot].targetFloor = c.newFloor;
+                    changeMap[c.slot] = c;
+                }
+            });
+
+            // Open doors
+            const doors = document.getElementById('elevatorDoorsContainer');
+            doors.classList.remove('doors-closed');
+            doors.classList.add('doors-open');
+
+            // Update Banner text
+            const bannerMain = document.getElementById('bannerMainText');
+            const bannerSub = document.getElementById('bannerSubText');
+            document.getElementById('elevatorStatusText').textContent = "門開著・請記住乘客樓層";
+
+            if (stop.changeEvents.length > 0) {
+                playSound('change');
+                const c = stop.changeEvents[0];
+                bannerMain.innerHTML = `⚠️ 臨時改樓層！<span class="text-rose-400">${c.slot}號 ${c.name}</span> 改到 <span class="text-amber-400 underline">${c.newFloor} 樓</span>！`;
+                bannerSub.textContent = "帶領提示：問問大家「他現在要到幾樓？」記住後再出發！";
+            } else if (stop.boardingEvents.length > 0) {
+                playSound('board');
+                const desc = stop.boardingEvents.map(b => `${b.slot}號${b.name}(${b.targetFloor}樓)`).join('、');
+                bannerMain.innerHTML = `新乘客進電梯：<span class="text-amber-300">${desc}</span>`;
+                bannerSub.textContent = "請大家一起大聲唸一次乘客要去幾樓，記住後按「關門出發」！";
+            } else {
+                bannerMain.textContent = "沒有新乘客進電梯，準備繼續前進！";
+                bannerSub.textContent = "考考大家：還記得車廂裡每位乘客要去幾樓嗎？";
+            }
+
+            renderPassengerSlots(false, newSlots, changeMap);
+
+            // Show Phase 1/2 controls
+            document.getElementById('stageControlBar').classList.remove('hidden');
+            document.getElementById('answerPadContainer').classList.add('hidden');
+            document.getElementById('resultFeedbackBar').classList.add('hidden');
+            document.getElementById('countdownBadge').classList.add('hidden');
+        }
+
+        function toggleMemoryPeek() {
+            memoryPeekActive = !memoryPeekActive;
+            const stop = scenarioStops[currentStopIndex];
+            const newSlots = stop.boardingEvents.map(b => b.slot);
+            renderPassengerSlots(memoryPeekActive, newSlots, {});
+            document.getElementById('reviewHintBtn').textContent = memoryPeekActive
+                ? '🙈 隱藏樓層數字'
+                : '👁️ 帶領複習（偷看樓層）';
+        }
+
+        function departElevator() {
+            const stop = scenarioStops[currentStopIndex];
+            memoryPeekActive = false;
+            document.getElementById('reviewHintBtn').textContent = '👁️ 帶領複習（偷看樓層）';
+
+            // Hide floor speech bubbles & close doors
+            renderPassengerSlots(false, [], {});
+            const doors = document.getElementById('elevatorDoorsContainer');
+            doors.classList.remove('doors-open');
+            doors.classList.add('doors-closed');
+
+            document.getElementById('stageControlBar').classList.add('hidden');
+            document.getElementById('elevatorStatusText').textContent = "電梯移動中...";
+            document.getElementById('bannerMainText').textContent = `電梯${stop.direction === 'UP' ? '往上' : '往下'}行駛中...`;
+            document.getElementById('bannerSubText').textContent = "專心看樓層顯示器，準備判斷誰要出電梯！";
+
+            // Simulate floor numbers ticking quickly before arriving
+            let tempFloor = stop.startFloor;
+            const stepDir = stop.arrivalFloor > stop.startFloor ? 1 : -1;
+            clearInterval(travelInterval);
+            travelInterval = setInterval(() => {
+                if (isPaused) return;
+                if (tempFloor !== stop.arrivalFloor) {
+                    tempFloor += stepDir;
+                    document.getElementById('floorDisplay').textContent = `${tempFloor}F`;
+                } else {
+                    clearInterval(travelInterval);
+                    arriveAtStop();
+                }
+            }, 400);
+        }
+
+        function arriveAtStop() {
+            const stop = scenarioStops[currentStopIndex];
+            currentFloor = stop.arrivalFloor;
+            document.getElementById('floorDisplay').textContent = `${currentFloor}F`;
+            document.getElementById('elevatorStatusText').textContent = `抵達 ${currentFloor} 樓・門開了！`;
+
+            // Play Ding-Dong & open doors
+            playSound('ding');
+            const doors = document.getElementById('elevatorDoorsContainer');
+            doors.classList.remove('doors-closed');
+            doors.classList.add('doors-open');
+
+            document.getElementById('bannerMainText').innerHTML = `🔔 叮！<span class="text-amber-400 text-2xl">${currentFloor} 樓</span> 到了！誰該出電梯？`;
+            document.getElementById('bannerSubText').textContent = "用手指比出乘客號碼；沒有人要出去請雙手比叉！";
+
+            // Reset user choices
+            userChoices.clear();
+            [0, 1, 2, 3, 4].forEach(num => {
+                const btn = document.getElementById(`choiceBtn-${num}`);
+                if (btn) btn.classList.remove('ring-4', 'ring-amber-400', 'bg-amber-500', 'text-slate-950');
+            });
+
+            // Show Answer Pad according to Play Type
+            const answerPad = document.getElementById('answerPadContainer');
+            answerPad.classList.remove('hidden');
+            answerPad.classList.add('flex');
+
+            if (gameConfig.playType === 'interactive') {
+                document.getElementById('interactiveButtonsGrid').classList.remove('hidden');
+                document.getElementById('groupGestureGuide').classList.add('hidden');
+                document.getElementById('revealAnswerBtn').textContent = "✅ 確認送出答案";
+            } else {
+                document.getElementById('interactiveButtonsGrid').classList.add('hidden');
+                document.getElementById('groupGestureGuide').classList.remove('hidden');
+                document.getElementById('revealAnswerBtn').textContent = "👀 時間到 / 揭曉誰該出電梯";
+            }
+
+            // Start Countdown
+            timeLeft = gameConfig.countdownSec;
+            isPaused = false;
+            updatePauseUI();
+            document.getElementById('countdownNumber').textContent = timeLeft;
+            document.getElementById('countdownBadge').classList.remove('hidden');
+
+            clearInterval(countdownInterval);
+            countdownInterval = setInterval(() => {
+                if (isPaused) return;
+                timeLeft--;
+                document.getElementById('countdownNumber').textContent = timeLeft;
+                if (timeLeft > 0) {
+                    playSound('tick');
+                } else {
+                    clearInterval(countdownInterval);
+                    evaluateAndReveal(true);
+                }
+            }, 1000);
+        }
+
+        function updatePauseUI() {
+            const globalIcon = document.getElementById('globalPauseIcon');
+            const globalLabel = document.getElementById('globalPauseLabel');
+            const timerBtn = document.getElementById('pauseTimerBtn');
+            const overlay = document.getElementById('pauseOverlay');
+
+            if (isPaused) {
+                globalIcon.textContent = "▶️";
+                globalLabel.textContent = "繼續遊戲";
+                if (timerBtn) timerBtn.textContent = "▶️ 繼續倒數";
+                overlay.classList.remove('hidden');
+            } else {
+                globalIcon.textContent = "⏸️";
+                globalLabel.textContent = "暫停遊戲";
+                if (timerBtn) timerBtn.textContent = "⏸️ 暫停倒數";
+                overlay.classList.add('hidden');
+            }
+        }
+
+        function toggleGlobalPause() {
+            isPaused = !isPaused;
+            updatePauseUI();
+        }
+
+        function togglePauseTimer() {
+            toggleGlobalPause();
+        }
+
+        function toggleChoice(num) {
+            const btn0 = document.getElementById('choiceBtn-0');
+            if (num === 0) {
+                // Selecting "Nobody" clears passenger numbers
+                userChoices.clear();
+                [1, 2, 3, 4].forEach(n => {
+                    document.getElementById(`choiceBtn-${n}`).classList.remove('ring-4', 'ring-amber-400', 'bg-amber-500', 'text-slate-950');
+                });
+                userChoices.add(0);
+                btn0.classList.add('ring-4', 'ring-amber-400', 'bg-amber-500', 'text-slate-950');
+            } else {
+                // Selecting a passenger removes "Nobody"
+                if (userChoices.has(0)) {
+                    userChoices.delete(0);
+                    btn0.classList.remove('ring-4', 'ring-amber-400', 'bg-amber-500', 'text-slate-950');
+                }
+                const targetBtn = document.getElementById(`choiceBtn-${num}`);
+                if (userChoices.has(num)) {
+                    userChoices.delete(num);
+                    targetBtn.classList.remove('ring-4', 'ring-amber-400', 'bg-amber-500', 'text-slate-950');
+                } else {
+                    userChoices.add(num);
+                    targetBtn.classList.add('ring-4', 'ring-amber-400', 'bg-amber-500', 'text-slate-950');
+                }
+            }
+        }
+
+        function evaluateAndReveal(isTimeout = false) {
+            const stop = scenarioStops[currentStopIndex];
+
+            // Require at least one selection in interactive mode unless time ran out
+            if (!isTimeout && gameConfig.playType === 'interactive' && userChoices.size === 0) {
+                showToast("還沒選擇答案喔！", "請先點選要出電梯的乘客號碼，如果沒人要出去請點「🙅 沒人」。");
+                return;
+            }
+
+            clearInterval(countdownInterval);
+            document.getElementById('countdownBadge').classList.add('hidden');
+            document.getElementById('answerPadContainer').classList.add('hidden');
+
+            const correctSlots = stop.exitingSlots; // e.g., [2] or [1, 3] or []
+            let isCorrect = false;
+
+            if (gameConfig.playType === 'group') {
+                // Group mode counts as completed for facilitator flow
+                isCorrect = true;
+                correctCount++;
+                score += 100;
+            } else {
+                const chosenArray = Array.from(userChoices).filter(x => x !== 0).sort((a, b) => a - b);
+                const sortedCorrect = [...correctSlots].sort((a, b) => a - b);
+
+                if (correctSlots.length === 0 && userChoices.has(0)) {
+                    isCorrect = true;
+                } else if (
+                    correctSlots.length > 0 &&
+                    chosenArray.length === sortedCorrect.length &&
+                    chosenArray.every((val, idx) => val === sortedCorrect[idx])
+                ) {
+                    isCorrect = true;
+                }
+
+                if (isCorrect) {
+                    correctCount++;
+                    score += 100;
+                    playSound('correct');
+                } else {
+                    playSound('wrong');
+                }
+            }
+
+            document.getElementById('scoreDisplay').textContent = score;
+
+            // Highlight exiting passengers visually before they leave
+            for (let i = 1; i <= 4; i++) {
+                const card = document.getElementById(`slot-${i}`);
+                const container = document.getElementById(`slot-${i}-content`);
+                const p = passengers[i];
+                if (p && correctSlots.includes(i)) {
+                    card.classList.add('border-emerald-400', 'bg-emerald-500/25');
+                    container.innerHTML = `
+                        <div class="text-4xl sm:text-5xl mb-1 animate-bounce">${p.emoji}</div>
+                        <div class="font-black text-sm sm:text-base text-emerald-300">${p.name}</div>
+                        <div class="mt-1.5 px-2.5 py-1 rounded-xl bg-emerald-400 text-slate-950 font-black text-xs sm:text-sm shadow">
+                            👋 我到 ${currentFloor} 樓了！
+                        </div>
+                    `;
+                }
+            }
+
+            // Show Feedback Bar
+            const feedbackBar = document.getElementById('resultFeedbackBar');
+            const feedbackIcon = document.getElementById('feedbackIcon');
+            const feedbackTitle = document.getElementById('feedbackTitle');
+            const feedbackDetail = document.getElementById('feedbackDetail');
+
+            feedbackBar.classList.remove('hidden');
+            feedbackBar.classList.add('flex');
+
+            let answerExplanation = "";
+            if (stop.exitingDetails.length === 0) {
+                answerExplanation = `這一樓（${currentFloor} 樓）沒有人要出電梯，大家雙手打叉 🙅！`;
+            } else {
+                const names = stop.exitingDetails.map(d => `${d.slot} 號${d.name}`).join('、');
+                answerExplanation = `正解：${names} 到 ${currentFloor} 樓出電梯囉！`;
+            }
+
+            if (gameConfig.playType === 'group') {
+                feedbackIcon.textContent = "👏";
+                feedbackTitle.textContent = "答案揭曉！大家比對了嗎？";
+                feedbackTitle.className = "text-lg sm:text-xl font-black text-amber-400";
+                feedbackDetail.textContent = answerExplanation;
+            } else if (isCorrect) {
+                feedbackIcon.textContent = "🎉";
+                feedbackTitle.textContent = "太棒了！完全正確！";
+                feedbackTitle.className = "text-lg sm:text-xl font-black text-emerald-400";
+                feedbackDetail.textContent = answerExplanation;
+            } else {
+                feedbackIcon.textContent = "💡";
+                feedbackTitle.textContent = isTimeout ? "時間到囉！" : "差一點點！";
+                feedbackTitle.className = "text-lg sm:text-xl font-black text-rose-400";
+                feedbackDetail.textContent = answerExplanation;
+            }
+
+            // Remove exiting passengers from state for next turn
+            correctSlots.forEach(s => {
+                passengers[s] = null;
+            });
+
+            document.getElementById('nextStopBtn').textContent =
+                currentStopIndex + 1 >= gameConfig.totalStops ? "查看總成績 🏆" : "下一站 ➡️";
+        }
+
+        function proceedNextStep() {
+            currentStopIndex++;
+            if (currentStopIndex >= gameConfig.totalStops) {
+                showSummaryScreen();
+            } else {
+                startStopPhase();
+            }
+        }
+
+        function showSummaryScreen() {
+            playSound('correct');
+            clearInterval(countdownInterval);
+            clearInterval(travelInterval);
+            isPaused = false;
+            document.getElementById('pauseOverlay').classList.add('hidden');
+            document.getElementById('globalPauseBtn').classList.add('hidden');
+            document.getElementById('restartGameBtn').classList.add('hidden');
+            document.getElementById('gameScreen').classList.add('hidden');
+            document.getElementById('gameScreen').classList.remove('flex');
+            document.getElementById('summaryScreen').classList.remove('hidden');
+
+            document.getElementById('finalScore').textContent = score;
+            document.getElementById('finalCorrect').textContent = `${correctCount} / ${gameConfig.totalStops}`;
+        }
+    </script>
+</body>
+</html>
